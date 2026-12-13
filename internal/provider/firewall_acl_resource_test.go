@@ -4,9 +4,13 @@
 package provider
 
 import (
+	"context"
 	"regexp"
 	"testing"
 
+	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 )
 
@@ -143,4 +147,67 @@ resource "omada_firewall_acl" "sw" {
 			ExpectError: regexp.MustCompile(`connection_states needs a gateway ACL`),
 		}},
 	})
+}
+
+// TestFirewallACLValidateConfig_ConnectionStates calls ValidateConfig directly:
+// the acceptance harness cannot assert on warnings, and the permit+invalid
+// warning is the one that guards against a silently widened firewall rule.
+func TestFirewallACLValidateConfig_ConnectionStates(t *testing.T) {
+	cases := []struct {
+		name, aclType, policy string
+		states                []string
+		wantErr, wantWarn     bool
+	}{
+		{"deny new", "gateway", "deny", []string{"new"}, false, false},
+		{"permit established", "gateway", "permit", []string{"established", "related"}, false, false},
+		{"deny invalid", "gateway", "deny", []string{"invalid"}, false, false},
+		{"permit invalid", "gateway", "permit", []string{"new", "invalid"}, false, true},
+		{"permit invalid, default type", "", "permit", []string{"invalid"}, false, true},
+		{"switch rule", "switch", "deny", []string{"new"}, true, false},
+		{"no states", "eap", "permit", nil, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var resp fwresource.ValidateConfigResponse
+			r := &firewallACLResource{}
+			r.ValidateConfig(context.Background(), fwresource.ValidateConfigRequest{
+				Config: aclTestConfig(t, r, tc.aclType, tc.policy, tc.states),
+			}, &resp)
+			if got := resp.Diagnostics.ErrorsCount() > 0; got != tc.wantErr {
+				t.Errorf("error = %v, want %v: %v", got, tc.wantErr, resp.Diagnostics)
+			}
+			if got := resp.Diagnostics.WarningsCount() > 0; got != tc.wantWarn {
+				t.Errorf("warning = %v, want %v: %v", got, tc.wantWarn, resp.Diagnostics)
+			}
+		})
+	}
+}
+
+// aclTestConfig builds a config with every attribute null except type, policy
+// and connection_states ("" and nil leave those null too).
+func aclTestConfig(t *testing.T, r *firewallACLResource, aclType, policy string, states []string) tfsdk.Config {
+	t.Helper()
+	ctx := context.Background()
+	var sr fwresource.SchemaResponse
+	r.Schema(ctx, fwresource.SchemaRequest{}, &sr)
+	objType, ok := sr.Schema.Type().TerraformType(ctx).(tftypes.Object)
+	if !ok {
+		t.Fatal("schema is not an object")
+	}
+	vals := map[string]tftypes.Value{}
+	for name, at := range objType.AttributeTypes {
+		vals[name] = tftypes.NewValue(at, nil)
+	}
+	if aclType != "" {
+		vals["type"] = tftypes.NewValue(tftypes.String, aclType)
+	}
+	vals["policy"] = tftypes.NewValue(tftypes.String, policy)
+	if states != nil {
+		elems := make([]tftypes.Value, 0, len(states))
+		for _, s := range states {
+			elems = append(elems, tftypes.NewValue(tftypes.String, s))
+		}
+		vals["connection_states"] = tftypes.NewValue(tftypes.Set{ElementType: tftypes.String}, elems)
+	}
+	return tfsdk.Config{Schema: sr.Schema, Raw: tftypes.NewValue(objType, vals)}
 }

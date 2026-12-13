@@ -50,6 +50,8 @@ resource "omada_firewall_acl" "iot_to_default" {
 ### Optional
 
 - `connection_states` (Set of String) Gateway ACLs only. The connection states the rule matches: any of `new`, `established`, `invalid` and `related` (the UI's Manual states type). Omit it for Auto, which matches new, established and related. A `deny` with `connection_states = ["new"]` blocks connections opened from the source side but still lets through replies to connections opened from the destination side.
+
+~> A `permit` that includes `invalid` lets through packets that belong to no tracked connection, such as spoofed or out-of-window ones. Auto never matches them; the provider warns at plan time.
 - `destination_type` (Number) Destination entity type: 0=network, 1=IP group, 2=port group.
 - `direction` (Attributes) Gateway ACL direction. Defaults to LAN-to-LAN. (see [below for nested schema](#nestedatt--direction))
 - `enable` (Boolean) Whether the rule is enabled.
