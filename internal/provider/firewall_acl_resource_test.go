@@ -4,6 +4,7 @@
 package provider
 
 import (
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -119,5 +120,27 @@ resource "omada_firewall_acl" "iot" {
 			{ResourceName: "omada_firewall_acl.iot", ImportState: true, ImportStateVerify: true},
 			{Config: config("")},
 		},
+	})
+}
+
+// connection_states is gateway-only: a switch or EAP rule is refused at plan
+// time rather than failing after the controller drops it.
+func TestAccFirewallACLResource_ConnectionStatesGatewayOnly(t *testing.T) {
+	srv := newMockController(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: testProviderConfig(srv.URL) + `
+resource "omada_firewall_acl" "sw" {
+  type              = "switch"
+  name              = "switch rule"
+  policy            = "deny"
+  source_ids        = ["net-iot"]
+  destination_ids   = ["net-default"]
+  connection_states = ["new"]
+}`,
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`connection_states needs a gateway ACL`),
+		}},
 	})
 }

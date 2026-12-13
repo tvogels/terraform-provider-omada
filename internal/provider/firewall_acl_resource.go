@@ -29,9 +29,10 @@ import (
 )
 
 var (
-	_ resource.Resource                = &firewallACLResource{}
-	_ resource.ResourceWithConfigure   = &firewallACLResource{}
-	_ resource.ResourceWithImportState = &firewallACLResource{}
+	_ resource.Resource                   = &firewallACLResource{}
+	_ resource.ResourceWithConfigure      = &firewallACLResource{}
+	_ resource.ResourceWithImportState    = &firewallACLResource{}
+	_ resource.ResourceWithValidateConfig = &firewallACLResource{}
 )
 
 func NewFirewallACLResource() resource.Resource {
@@ -174,6 +175,23 @@ func (r *firewallACLResource) Schema(_ context.Context, _ resource.SchemaRequest
 				},
 			},
 		},
+	}
+}
+
+// ValidateConfig rejects connection_states on a switch or EAP rule. Only
+// gateway ACLs have a states type; another would drop it, read it back null
+// and fail the apply with an inconsistent result.
+func (r *firewallACLResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var aclType types.String
+	var states types.Set
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("type"), &aclType)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("connection_states"), &states)...)
+	if resp.Diagnostics.HasError() || states.IsNull() || aclType.IsNull() || aclType.IsUnknown() {
+		return // a null type defaults to gateway
+	}
+	if !strings.EqualFold(aclType.ValueString(), "gateway") {
+		resp.Diagnostics.AddAttributeError(path.Root("connection_states"), "connection_states needs a gateway ACL",
+			fmt.Sprintf("connection_states applies only to type = \"gateway\", not %q. Remove it, or change the type.", aclType.ValueString()))
 	}
 }
 
