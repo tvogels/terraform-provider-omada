@@ -93,6 +93,26 @@ resource "omada_controller_settings" "this" {
 	})
 }
 
+// A section the controller omits (6.3.0.111 has no loggingLevel) must read
+// back null, not keep the plan's unknown.
+func TestAccControllerSettingsResource_sectionsAbsent(t *testing.T) {
+	srv := newMockController(t)
+	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/debug/controllerSettings?section=loggingLevel", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: testProviderConfig(srv.URL) + `resource "omada_controller_settings" "this" {}`,
+			Check:  resource.TestCheckNoResourceAttr("omada_controller_settings.this", "log_level_type"),
+		}},
+	})
+}
+
 // checkControllerSection asserts a raw key inside one section of the mock's
 // stored document, for keys the provider deliberately does not model.
 func checkControllerSection(base, section, key string, want any) resource.TestCheckFunc {

@@ -314,8 +314,13 @@ func (r *controllerSettingsResource) changed(ctx context.Context, plan controlle
 // read, so a practitioner who sets three of them still gets the other
 // twenty-odd in state, and `terraform show` describes the controller rather
 // than just the parts under management.
+//
+// It starts from null: a controller may omit a section (6.3.0.111 has no
+// loggingLevel), and its attributes must read back null, not keep the plan's
+// unknown.
 func (r *controllerSettingsResource) refresh(ctx context.Context, cs *omada.ControllerSettings, m *controllerSettingsResourceModel) diag.Diagnostics {
 	var diags diag.Diagnostics
+	*m = controllerSettingsResourceModel{NTPServers: types.ListNull(types.StringType)}
 	m.ID = types.StringValue(r.data.client.OmadacID())
 
 	if g := cs.General; g != nil {
