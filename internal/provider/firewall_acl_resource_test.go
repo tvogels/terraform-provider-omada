@@ -93,3 +93,31 @@ resource "omada_firewall_acl" "mgmt" {
 		},
 	})
 }
+
+// TestAccFirewallACLResource_ConnectionStates switches a rule from Auto to
+// Manual states type and back. Each step fails with an inconsistent result if
+// connection_states doesn't round-trip, and the import step proves Read
+// derives it from the controller rather than from prior state.
+func TestAccFirewallACLResource_ConnectionStates(t *testing.T) {
+	srv := newMockController(t)
+	config := func(extra string) string {
+		return testProviderConfig(srv.URL) + `
+resource "omada_firewall_acl" "iot" {
+  name            = "IoT to Default"
+  policy          = "deny"
+  source_ids      = ["net-iot"]
+  destination_ids = ["net-default"]
+  ` + extra + `
+}`
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config("")},
+			{Config: config(`connection_states = ["new", "invalid"]`)},
+			{ResourceName: "omada_firewall_acl.iot", ImportState: true, ImportStateVerify: true},
+			{Config: config("")},
+		},
+	})
+}
