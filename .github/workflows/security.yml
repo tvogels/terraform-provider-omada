@@ -60,7 +60,13 @@ jobs:
       # it does reachability analysis, so it only reports a CVE when the
       # vulnerable symbol is actually called — few enough false positives to
       # justify failing the build.
+      #
+      # go-version-input must be emptied: it defaults to "stable", and setup-go
+      # prefers it over go-version-file, so the scan would run on the latest Go
+      # and miss standard-library advisories in the Go that releases are built
+      # with (go.mod's, via release.yml).
       - name: Run govulncheck
         uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
         with:
+          go-version-input: ""
           go-version-file: go.mod
